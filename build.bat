@@ -3,7 +3,7 @@ setlocal
 
 where pwsh >nul 2>&1
 if errorlevel 1 (
-    echo PowerShell 7 ^(pwsh^) is required to build DotCraft Claude bridge. 1>&2
+    echo PowerShell 7 ^(pwsh^) is required to build DotCraft Claude Code plugin. 1>&2
     exit /b 1
 )
 

@@ -27,7 +27,7 @@ jobs:
         shell: pwsh
         run: |
           dotnet test tests/DotCraft.ClaudeCode.Tests/DotCraft.ClaudeCode.Tests.csproj -c Release
-          if ($LASTEXITCODE) { throw 'Bridge tests failed.' }
+          if ($LASTEXITCODE) { throw 'Claude Code plugin tests failed.' }
           Push-Location desktop
           npm test
           if ($LASTEXITCODE) { throw 'Desktop module tests failed.' }

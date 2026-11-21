@@ -16,12 +16,12 @@ declarations, approval and execution.
 
 Each request supplies the complete DotCraft instructions, conversation and tool
 schemas. The CLI keeps its own Claude Code system prompt and receives DotCraft's
-instructions unchanged through `--append-system-prompt-file`; the bridge does not
+instructions unchanged through `--append-system-prompt-file`; the backend does not
 remove or rewrite them. Every conversation run starts in one stable, private work
 folder under the plugin's data root, outside any repository, so the working
 directory in Claude Code's prompt stays the same and its sessions are kept apart
 from the user's own projects. Requests with tools keep Claude Code's own
-`WebSearch`, which the CLI runs inside the turn and the bridge does not surface as a
+`WebSearch`, which the CLI runs inside the turn and the backend does not surface as a
 host tool call; every other built-in tool is off, and DotCraft's tools come from an
 explicit MCP tool catalog. Local CLI settings, CLAUDE.md files, git status, memory,
 tool search and automatic compaction are disabled.
@@ -38,7 +38,7 @@ tool search and automatic compaction are disabled.
    response while the CLI and pending MCP calls wait for host results.
 4. MCP calls are correlated by `_meta["claudecode/toolUseId"]`. DotCraft approves
    and executes the tools. The next sampling supplies results by call ID, including
-   parallel calls. The bridge returns text and image content to the pending MCP
+   parallel calls. The backend returns text and image content to the pending MCP
    calls and marks failed executions with `isError`.
 5. After a final CLI result, a conversation turn keeps its CLI run for the next
    turn. The next turn sends only the new user input, so the CLI keeps its own
@@ -76,7 +76,7 @@ other fork starts a fresh run.
 Shelved sessions last until the prompt cache lifetime has passed since the run went
 idle, and at most 64 are kept. Every other end of a run, including tool calls left
 unanswered, a changed conversation, an account change, sign-out and plugin
-shutdown, deletes the run's session files. At startup the bridge removes session
+shutdown, deletes the run's session files. At startup the backend removes session
 files in its work folder's project that are older than the cache lifetime.
 
 ## Request options

@@ -12,7 +12,7 @@ finally { Pop-Location }
 
 $project = Join-Path $root 'src/DotCraft.ClaudeCode/DotCraft.ClaudeCode.csproj'
 & dotnet build $project -c Release --nologo
-if ($LASTEXITCODE) { throw 'Claude bridge build failed.' }
+if ($LASTEXITCODE) { throw 'Claude Code plugin build failed.' }
 
 $staged = Join-Path $root 'src/DotCraft.ClaudeCode/bin/Release/net10.0/plugin'
 $manifest = Get-Content -LiteralPath "$staged/.craft-plugin/plugin.json" -Raw | ConvertFrom-Json
