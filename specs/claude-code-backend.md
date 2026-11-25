@@ -4,13 +4,12 @@
 |---|---|
 | Version | 0.1.0 |
 | Status | Living |
-| Date | 2026-10-23 |
+| Date | 2026-11-25 |
 
 ## Ownership
 
-The `claude-code` plugin contributes the `claude-code` model backend through
-DotCraft's model backend extension point, and a Desktop module that owns the
-backend's subscription UI. Claude Code owns model transport and the local Claude
+The `claude-code` plugin contributes the `claude-code` model backend and its
+Composer limit notice. Claude Code owns model transport and the local Claude
 subscription identity. DotCraft owns its instructions, conversation state, tool
 declarations, approval and execution.
 
@@ -123,11 +122,9 @@ appear as the usage snapshot's limit-reached kind (`five_hour`, `seven_day` or
 
 ## Desktop module
 
-The Desktop module wraps `composer.status.subscription` and renders its own usage
-indicator only when the Composer context's provider uses the `claude-code`
-backend; other providers keep the default content. It reads usage through
-`provider/auth/usage`, refreshes when a turn completes or fails and every five
-minutes, and adds a `composer.before` notice while a limit is used up.
+DotCraft's shared Composer indicator displays subscription usage. In the full
+Composer, the plugin warns when the selected Claude Code provider reaches a limit
+or blocks extra usage. The notice refreshes after turns and every five minutes.
 
 ## Run lifetime
 

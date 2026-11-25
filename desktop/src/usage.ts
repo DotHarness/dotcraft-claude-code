@@ -3,17 +3,9 @@ import type { DesktopPluginComposerSurfaceContext, DesktopPluginHost } from '@do
 export const BACKEND_ID = 'claude-code'
 const REFRESH_INTERVAL_MS = 5 * 60_000
 
-export interface UsageWindow {
-  readonly usedPercent: number
-  readonly resetAt: string
-}
-
-export interface ClaudeUsage {
-  readonly planType: string | null
-  readonly session: UsageWindow | null
-  readonly weekly: UsageWindow | null
-  readonly limitReachedKind: string | null
-  readonly fetchedAt: string | null
+export interface ClaudeLimit {
+  readonly kind: string
+  readonly resetAt: string | null
 }
 
 export function claudeProviderId({ provider }: DesktopPluginComposerSurfaceContext): string | null {
@@ -21,12 +13,12 @@ export function claudeProviderId({ provider }: DesktopPluginComposerSurfaceConte
 }
 
 export interface UsageFeed {
-  get(providerId: string): ClaudeUsage | null
+  get(providerId: string): ClaudeLimit | null
   watch(providerId: string, listener: () => void): () => void
 }
 
 export function startUsageFeed(host: DesktopPluginHost): UsageFeed & { dispose(): void } {
-  const usage = new Map<string, ClaudeUsage | null>()
+  const limits = new Map<string, ClaudeLimit>()
   const listeners = new Map<string, Set<() => void>>()
   const pending = new Set<string>()
 
@@ -35,13 +27,12 @@ export function startUsageFeed(host: DesktopPluginHost): UsageFeed & { dispose()
     pending.add(providerId)
     try {
       const result = await host.appServer.request('provider/auth/usage', { providerId }, 30_000)
-      usage.set(providerId, result.available ? {
-        planType: result.planType ?? null,
-        session: windowOf(result.primary),
-        weekly: windowOf(result.secondary),
-        limitReachedKind: result.limitReachedKind ?? null,
-        fetchedAt: result.fetchedAt ?? null
-      } : null)
+      if (result.available && result.limitReachedKind) {
+        const window = result.limitReachedKind === 'seven_day' ? result.secondary : result.primary
+        limits.set(providerId, { kind: result.limitReachedKind, resetAt: window?.resetAt ?? null })
+      } else {
+        limits.delete(providerId)
+      }
       for (const listener of listeners.get(providerId) ?? []) listener()
     } catch {
       return
@@ -60,7 +51,7 @@ export function startUsageFeed(host: DesktopPluginHost): UsageFeed & { dispose()
   const timer = setInterval(refreshWatched, REFRESH_INTERVAL_MS)
 
   return {
-    get: (providerId) => usage.get(providerId) ?? null,
+    get: (providerId) => limits.get(providerId) ?? null,
     watch(providerId, listener) {
       const set = listeners.get(providerId) ?? new Set()
       listeners.set(providerId, set)
@@ -77,8 +68,4 @@ export function startUsageFeed(host: DesktopPluginHost): UsageFeed & { dispose()
       listeners.clear()
     }
   }
-}
-
-function windowOf(value: { usedPercent: number; resetAt: string } | null | undefined): UsageWindow | null {
-  return value ? { usedPercent: value.usedPercent, resetAt: value.resetAt } : null
 }

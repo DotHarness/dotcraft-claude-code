@@ -4,6 +4,7 @@ using DotCraft.Agents;
 using DotCraft.Configuration;
 using DotCraft.Plugins;
 using DotCraft.Runtime;
+using DotCraft.Workspaces;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -29,9 +30,6 @@ public sealed class ClaudeCodePluginTests
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.Copy(file, path);
         }
-        var parsed = PluginManifestParser.Load(destination);
-        Assert.NotNull(parsed.Manifest?.Dotnet);
-        Assert.DoesNotContain(parsed.Diagnostics, diagnostic => diagnostic.Severity == PluginDiagnosticSeverity.Error);
         Directory.CreateDirectory(userData);
         await File.WriteAllTextAsync(Path.Combine(userData, PluginConfigStore.FileName),
             JsonSerializer.Serialize(new Dictionary<string, object> { [id] = new { executablePath = BackendFixture.Executable } }));
@@ -49,11 +47,20 @@ public sealed class ClaudeCodePluginTests
         try
         {
             await host.StartAsync();
-            var runtime = host.Services.GetRequiredService<IPluginDotnetRuntimeCoordinator>();
+            var runtime = host.Services.GetRequiredService<IDotNetExtensionRuntimeCoordinator>();
             await runtime.TrustAsync(id);
             await runtime.SetEnabledAsync(id, true);
             var active = Assert.Single(runtime.Snapshot.Plugins, p => p.PluginId == id);
-            Assert.True(active.State == PluginDotnetRuntimeState.Active, string.Join(" | ", active.Blockers.Select(b => b.Message)));
+            Assert.True(active.State == DotNetExtensionRuntimeState.Active, string.Join(" | ", active.Blockers.Select(b => b.Message)));
+
+            var dataRoot = PluginDataPaths.Resolve(host.Services.GetRequiredService<DotCraftPaths>(), id);
+            await File.WriteAllTextAsync(Path.Combine(dataRoot, "fake-usage.json"), """
+                {"rate_limits":{"seven_day":{"utilization":100}}}
+                """);
+            var authentication = host.Services.GetRequiredService<ProviderAuthenticationCoordinator>();
+            var usage = await authentication.ReadUsageAsync(config, "claude", default);
+            Assert.Equal("seven_day", usage?.LimitReachedKind);
+
             var clients = host.Services.GetRequiredService<ChatClientRegistry>();
             var client = clients.GetChatClient(config, "claude", "claude-fake");
             using var scope = BackendFixture.Conversation();
@@ -61,10 +68,11 @@ public sealed class ClaudeCodePluginTests
             Assert.Equal(ChatFinishReason.ToolCalls, result.FinishReason);
             Assert.Equal(2, result.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Count());
             var resolver = host.Services.GetRequiredService<IModelRuntimeResolver>();
-            Assert.Equal("claude-fake", (await ModelProviderCatalog.FetchAsync(config, resolver, "claude")).Models[0].Id);
+            var catalog = await ModelProviderCatalog.FetchAsync(config, resolver, "claude");
+            Assert.Contains(catalog.Models, model => model.Id == "claude-fake" && model.Reasoning is not null);
             await runtime.SetEnabledAsync(id, false);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            while (runtime.Snapshot.Plugins.Single(p => p.PluginId == id).State != PluginDotnetRuntimeState.Stopped)
+            while (runtime.Snapshot.Plugins.Single(p => p.PluginId == id).State != DotNetExtensionRuntimeState.Stopped)
             {
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
@@ -73,7 +81,6 @@ public sealed class ClaudeCodePluginTests
             }
             Assert.Equal(0, runtime.Snapshot.Plugins.Single(p => p.PluginId == id).LeakedGenerations);
             await Assert.ThrowsAnyAsync<Exception>(() => client.GetResponseAsync([]));
-            var dataRoot = Path.Combine(userData, "plugins", id, "data");
             if (Directory.Exists(dataRoot))
             {
                 Assert.Empty(Directory.GetDirectories(dataRoot, "run-*"));
