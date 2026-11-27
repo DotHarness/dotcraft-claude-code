@@ -6,7 +6,7 @@
     <AssemblyName>DotHarness.ClaudeCode.Plugin</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="DotCraft.Harness" Version="0.14.2" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="DotCraft.Harness" Version="0.14.4" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.0" GeneratePathProperty="true" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <InternalsVisibleTo Include="DotCraft.ClaudeCode.Tests" />

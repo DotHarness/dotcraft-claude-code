@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Version | 0.1.0 |
+| Version | 0.2.0 |
 | Status | Living |
-| Date | 2026-11-25 |
+| Date | 2026-11-27 |
 
 ## Ownership
 
@@ -39,18 +39,22 @@ tool search and automatic compaction are disabled.
    and executes the tools. The next sampling supplies results by call ID, including
    parallel calls. The backend returns text and image content to the pending MCP
    calls and marks failed executions with `isError`.
-5. After a final CLI result, a conversation turn keeps its CLI run for the next
-   turn. The next turn sends only the new user input, so the CLI keeps its own
-   conversation and prompt cache instead of receiving the whole history again.
+5. Steering runs at the next model boundary, including when the user requests
+   immediate steering. When a tool round is pending, the backend queues same-turn
+   user input through Claude Code's streaming input before releasing the original
+   MCP results. Explicit Stop still cancels the run. A new turn does not feed
+   results back into a tool round left open by the stopped turn.
+6. After a final CLI result, the next request sends only the new user input to
+   the retained run, preserving Claude Code's conversation and prompt cache.
 
 Retained runs are scoped to provider, thread, context window and request kind.
-Continuation requires unchanged instructions, model, tools and sampling settings,
-with history extended by exactly what the run expects: the pending tool results
-inside a turn, or only user input after a final result. Reasoning content is not
-compared. A changed request or history starts a fresh run from the supplied
-conversation. Compaction and other non-turn requests end their run at the final
-result, and requests without conversation identity use isolated runs. DotCraft's
-conversation remains authoritative through compaction, forks and rollback.
+Continuation requires unchanged instructions, model, tools and sampling settings.
+History extends the run with the pending tool results followed by optional user
+input, or only user input after a final result. Reasoning content is not compared.
+A changed request or history starts a fresh run from the supplied conversation.
+Compaction and other non-turn requests end their run at the final result, and
+requests without conversation identity use isolated runs. DotCraft's conversation
+remains authoritative through compaction, forks and rollback.
 
 ## Saved sessions
 

@@ -62,6 +62,44 @@ public sealed class BackendSamplingTests
         Assert.Equal("Bw==", content[1]!["source"]!["data"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlySameTurnSteeringWithToolResultsReachesThePendingCli(bool nextTurn)
+    {
+        await using var fixture = new BackendFixture();
+        using var scope = BackendFixture.Conversation();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var options = Options();
+        var history = new List<ChatMessage> { new(ChatRole.User, "steer-parallel") };
+        var first = await fixture.Client.GetResponseAsync(history, options, timeout.Token);
+        var pid = Assert.Single(fixture.ChatPids);
+        history.AddRange(first.Messages);
+        history.Add(new(ChatRole.Tool, [new FunctionResultContent("call-b", "B"), new FunctionResultContent("call-a", "A")]));
+        history.Add(new(ChatRole.User, "Focus on the first value."));
+        history.Add(new(ChatRole.User, [new TextContent("Compare it with this."), new DataContent(new byte[] { 42 }, "image/png")]));
+
+        using var nextScope = nextTurn ? BackendFixture.Conversation(turn: "next") : null;
+        var followup = await fixture.Client.GetResponseAsync(history, options, timeout.Token);
+
+        if (nextTurn)
+        {
+            Assert.Equal(2, fixture.ChatPids.Length);
+            Assert.False(BackendFixture.IsAlive(pid));
+            Assert.Empty(fixture.Files("steer-*.json"));
+            return;
+        }
+
+        Assert.Equal("A|B", followup.Text);
+        Assert.Equal(pid, Assert.Single(fixture.ChatPids));
+        var input = Assert.Single(fixture.Files("steer-*.json"));
+        Assert.Equal("user", input.GetProperty("type").GetString());
+        Assert.Collection(input.GetProperty("message").GetProperty("content").EnumerateArray(),
+            block => Assert.Equal("Focus on the first value.", block.GetProperty("text").GetString()),
+            block => Assert.Equal("Compare it with this.", block.GetProperty("text").GetString()),
+            block => Assert.Equal(new byte[] { 42 }, block.GetProperty("source").GetProperty("data").GetBytesFromBase64()));
+    }
+
     [Fact]
     public async Task IsolatedRequestsDoNotKeepTheCliAfterTheFinalResult()
     {

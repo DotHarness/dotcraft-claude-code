@@ -286,6 +286,8 @@ internal sealed class ClaudeCodeBackend : IModelBackendSource, IModelBackend, IA
 
     private sealed class Client(ClaudeCodeBackend backend, EffectiveModelRuntime runtime, CancellationToken stopping, ClaudeCodeAccount account) : IChatClient
     {
+        private static readonly ModelSteeringPolicy Steering = new(ModelSteeringMode.AtNextBoundary);
+
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
             GetStreamingResponseAsync(messages, options, cancellationToken).ToChatResponseAsync(cancellationToken);
 
@@ -297,7 +299,9 @@ internal sealed class ClaudeCodeBackend : IModelBackendSource, IModelBackend, IA
             await backend.CheckAccountAsync(account, linked.Token);
             await foreach (var update in backend.SampleAsync(request, linked.Token)) yield return update;
         }
-        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public object? GetService(Type serviceType, object? serviceKey = null) =>
+            serviceKey is null && serviceType == typeof(ModelSteeringPolicy) ? Steering : null;
         public void Dispose() { }
     }
 }

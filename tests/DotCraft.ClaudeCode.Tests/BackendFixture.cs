@@ -33,8 +33,8 @@ internal sealed class BackendFixture : IAsyncDisposable
     }
 
     public static IDisposable Conversation(string thread = "thread", string window = "window", ProviderRequestKind kind = ProviderRequestKind.Turn,
-        string? forkedFrom = null) =>
-        ProviderRequestContextScope.Push(new(new(thread, thread, null, forkedFrom, "turn", window, kind, 0, "test", null)));
+        string? forkedFrom = null, string turn = "turn") =>
+        ProviderRequestContextScope.Push(new(new(thread, thread, null, forkedFrom, turn, window, kind, 0, "test", null)));
 
     public JsonElement[] Files(string pattern) => Directory.GetFiles(Root, pattern).Select(p => JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(p))).ToArray();
     public JsonElement Capture => Assert.Single(Files("capture-*.json"));

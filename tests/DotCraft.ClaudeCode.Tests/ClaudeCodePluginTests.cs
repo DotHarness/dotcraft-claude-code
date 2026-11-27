@@ -63,6 +63,7 @@ public sealed class ClaudeCodePluginTests
 
             var clients = host.Services.GetRequiredService<ChatClientRegistry>();
             var client = clients.GetChatClient(config, "claude", "claude-fake");
+            Assert.Equal(ModelSteeringMode.AtNextBoundary, client.GetService<ModelSteeringPolicy>()?.Mode);
             using var scope = BackendFixture.Conversation();
             var result = await client.GetResponseAsync([new(ChatRole.User, "parallel")], BackendSamplingTests.Options()).WaitAsync(TimeSpan.FromSeconds(15));
             Assert.Equal(ChatFinishReason.ToolCalls, result.FinishReason);

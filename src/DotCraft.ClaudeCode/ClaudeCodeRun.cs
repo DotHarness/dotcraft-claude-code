@@ -24,8 +24,7 @@ internal sealed class ClaudeCodeRun : IAsyncDisposable
     private ClaudeCodeStreamDecoder _decoder;
     private Channel<ChatResponseUpdate> _output = NewChannel();
     private JsonArray? _expected;
-    private TaskCompletionSource<bool>? _initialized;
-    private string? _initializeId;
+    private PendingControl? _control;
     private int _busy = 1;
     private int _disposed;
     public DateTimeOffset LastUsed { get; private set; } = DateTimeOffset.UtcNow;
@@ -70,8 +69,6 @@ internal sealed class ClaudeCodeRun : IAsyncDisposable
             arguments.Add("--resume");
             arguments.Add(_resume);
             if (_forkSession) arguments.Add("--fork-session");
-            _initializeId = Guid.NewGuid().ToString("N");
-            _initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
         if (_request.Tools.Count > 0)
         {
@@ -89,13 +86,11 @@ internal sealed class ClaudeCodeRun : IAsyncDisposable
         }
         _process = new(_settings, _work, arguments, environment);
         _reader = ReadAsync();
-        if (_initialized is not null)
+        if (_resume is not null)
         {
-            await _process.WriteAsync(new() { ["type"] = "control_request", ["request_id"] = _initializeId,
-                ["request"] = new JsonObject { ["subtype"] = "initialize" } }, ct);
             try
             {
-                if (!await _initialized.Task.WaitAsync(TimeSpan.FromSeconds(30), ct)) return false;
+                if (!await ControlAsync("initialize", ct)) return false;
             }
             catch (Exception exception) when (exception is IOException or TimeoutException) { return false; }
         }
@@ -106,17 +101,19 @@ internal sealed class ClaudeCodeRun : IAsyncDisposable
     public async Task<bool> TryResumeAsync(ClaudeCodeRequest request, CancellationToken ct)
     {
         JsonObject? input = null;
+        FunctionResultContent[] results = [];
         lock (_state)
         {
             if (!IsWaiting || _request.Fingerprint != request.Fingerprint || request.After(_expected!) is not { } added) return false;
-            FunctionResultContent[] results = [];
-            if (AwaitingTools)
+            var pending = _decoder.CallIds;
+            if (pending.Count > 0)
             {
-                if (added.Length != _decoder.CallIds.Count ||
-                    !added.All(n => n?["role"]?.GetValue<string>() == "tool" && n["content"]?["CallId"] is not null)) return false;
-                results = request.Messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().TakeLast(_decoder.CallIds.Count).ToArray();
-                var ids = _decoder.CallIds.ToHashSet(StringComparer.Ordinal);
-                if (results.Length != ids.Count || !ids.SetEquals(results.Select(r => r.CallId))) return false;
+                if (_request.TurnId != request.TurnId) return false;
+                var toolResults = added.TakeWhile(n => n?["role"]?.GetValue<string>() == "tool" && n["content"]?["CallId"] is not null).Count();
+                if (toolResults != pending.Count) return false;
+                results = request.Messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().TakeLast(toolResults).ToArray();
+                if (results.Length != toolResults || !pending.ToHashSet(StringComparer.Ordinal).SetEquals(results.Select(r => r.CallId))) return false;
+                if (added.Length > toolResults && (input = ClaudeCodeRequest.UserInput(added[toolResults..])) is null) return false;
             }
             else if ((input = ClaudeCodeRequest.UserInput(added)) is null) return false;
             Volatile.Write(ref _busy, 1);
@@ -124,12 +121,33 @@ internal sealed class ClaudeCodeRun : IAsyncDisposable
             _expected = null;
             _output = NewChannel();
             _decoder = new(request.Tools, _mcp, _limits);
-            foreach (var result in results) _mcp.Complete(result.CallId, result.Result, result.Exception is not null);
         }
-        if (input is null) return true;
-        try { await _process!.WriteAsync(input, ct); }
-        catch (Exception exception) when (exception is IOException or ObjectDisposedException or InvalidOperationException) { return false; }
+
+        if (input is not null)
+        {
+            try
+            {
+                await _process!.WriteAsync(input, ct);
+                // A control reply confirms the CLI consumed the preceding input before MCP can unblock it.
+                if (results.Length > 0 && !await ControlAsync("mcp_status", ct)) return false;
+            }
+            catch (Exception exception) when (exception is IOException or TimeoutException or InvalidOperationException) { return false; }
+        }
+        foreach (var result in results) _mcp.Complete(result.CallId, result.Result, result.Exception is not null);
         return true;
+    }
+
+    private async Task<bool> ControlAsync(string subtype, CancellationToken ct)
+    {
+        var control = new PendingControl(Guid.NewGuid().ToString("N"));
+        Volatile.Write(ref _control, control);
+        try
+        {
+            await _process!.WriteAsync(new() { ["type"] = "control_request", ["request_id"] = control.Id,
+                ["request"] = new JsonObject { ["subtype"] = subtype } }, ct);
+            return await control.Reply.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        }
+        finally { Volatile.Write(ref _control, null); }
     }
 
     public bool AwaitingTools => _decoder.CallIds.Count > 0;
@@ -154,9 +172,11 @@ internal sealed class ClaudeCodeRun : IAsyncDisposable
                     case "system" when message.TryGetProperty("session_id", out var session) && session.ValueKind == JsonValueKind.String:
                         SessionId = session.GetString();
                         break;
-                    case "control_response" when message.GetProperty("response") is var response &&
-                        response.TryGetProperty("request_id", out var id) && id.GetString() == _initializeId:
-                        _initialized?.TrySetResult(response.GetProperty("subtype").GetString() == "success");
+                    case "control_response":
+                        var response = message.GetProperty("response");
+                        if (Volatile.Read(ref _control) is { } control &&
+                            response.GetProperty("request_id").GetString() == control.Id)
+                            control.Reply.TrySetResult(response.GetProperty("subtype").GetString() == "success");
                         continue;
                 }
                 var decoder = _decoder;
@@ -177,13 +197,18 @@ internal sealed class ClaudeCodeRun : IAsyncDisposable
         }
         catch (Exception exception)
         {
-            _initialized?.TrySetException(new IOException("ClaudeCode.ResumeFailed: The CLI ended before it loaded the session.", exception));
+            Volatile.Read(ref _control)?.Reply.TrySetException(new IOException("ClaudeCode.UnexpectedExit: The CLI ended before replying.", exception));
             lock (_state)
             {
                 _expected = null;
                 _output.Writer.TryComplete(exception);
             }
         }
+    }
+
+    private sealed record PendingControl(string Id)
+    {
+        public TaskCompletionSource<bool> Reply { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private static Channel<ChatResponseUpdate> NewChannel() => Channel.CreateBounded<ChatResponseUpdate>(new BoundedChannelOptions(256)

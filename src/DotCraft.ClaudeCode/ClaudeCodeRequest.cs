@@ -11,6 +11,7 @@ namespace DotCraft.ClaudeCode;
 internal sealed class ClaudeCodeRequest
 {
     public EffectiveModelRuntime Runtime { get; }
+    public string? TurnId { get; } = ProviderRequestContextScope.Current?.CurrentIdentity.TurnId;
     public ChatMessage[] Messages { get; }
     public ClaudeCodeTools Tools { get; }
     public string SystemPrompt { get; }
@@ -116,7 +117,7 @@ internal sealed class ClaudeCodeRequest
             };
             var role = message.Role.Value;
             var textKey = content is TextContent ? "text" : content is TextReasoningContent ? "thinking" : null;
-            if (textKey is not null && atoms.LastOrDefault() is JsonObject last &&
+            if (message.Role == ChatRole.Assistant && textKey is not null && atoms.LastOrDefault() is JsonObject last &&
                 last["role"]?.GetValue<string>() == role && last["content"]?[textKey] is JsonValue previous)
                 last["content"]![textKey] = previous.GetValue<string>() + body[textKey]!.GetValue<string>();
             else atoms.Add(new JsonObject { ["role"] = role, ["content"] = body });

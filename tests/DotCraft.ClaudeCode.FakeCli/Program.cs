@@ -140,6 +140,16 @@ while (true)
         var b = Call("call-b", second, 3, "second");
         Stop("tool_use");
         if (line.Contains("exit-after-tools")) return 0;
+        if (line.Contains("steer-parallel"))
+        {
+            if (await Console.In.ReadLineAsync() is not { } steer || await Console.In.ReadLineAsync() is not { } controlLine)
+                return 1;
+            var control = JsonNode.Parse(controlLine)!;
+            if (control["request"]?["subtype"]?.GetValue<string>() != "mcp_status" || a.IsCompleted || b.IsCompleted)
+                return 1;
+            await File.WriteAllTextAsync(Path.Combine(root, $"steer-{pid}.json"), steer);
+            Emit(new { type = "control_response", response = new { subtype = "success", request_id = control["request_id"] } });
+        }
         var results = await Task.WhenAll(a, b);
         var reply = string.Join("|", results.Select(r => r.Content.OfType<TextContentBlock>().First().Text));
         if (line.Contains("two-rounds"))

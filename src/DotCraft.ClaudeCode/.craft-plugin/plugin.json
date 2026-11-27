@@ -26,7 +26,7 @@
   "dotnet": {
     "displayName": "Claude Code models",
     "description": "Adds Claude Code as a model provider.",
-    "minHostVersion": "0.14.2",
+    "minHostVersion": "0.14.4",
     "entryAssembly": "./lib/DotHarness.ClaudeCode.Plugin.dll",
     "entryType": "DotCraft.ClaudeCode.Plugin"
   }
